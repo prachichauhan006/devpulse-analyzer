@@ -1,28 +1,62 @@
+import secrets
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from app.core.config import settings
+from app.core.rate_limit import limiter
+from app.core.session import (
+    SESSION_COOKIE,
+    STATE_COOKIE,
+    create_session,
+    get_session,
+    revoke_session,
+)
+from app.schemas.github import UserResponse
+from app.services.github_service import get_user
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
 @router.get("/login")
-def login() -> RedirectResponse:
+@limiter.limit("10/minute")
+def login(request: Request, include_private: bool = False) -> RedirectResponse:
+    state = secrets.token_urlsafe(32)
+    scopes = "read:user,repo" if include_private else "read:user,public_repo"
     query = urlencode(
         {
             "client_id": settings.github_client_id,
             "redirect_uri": settings.github_redirect_uri,
-            "scope": "repo,read:user",
+            "scope": scopes,
+            "state": state,
         }
     )
-    return RedirectResponse(f"https://github.com/login/oauth/authorize?{query}")
+    response = RedirectResponse(f"https://github.com/login/oauth/authorize?{query}")
+    response.set_cookie(
+        STATE_COOKIE,
+        state,
+        max_age=600,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="lax",
+        path="/",
+    )
+    return response
 
 
 @router.get("/callback")
-async def callback(code: str = Query(...)) -> RedirectResponse:
+@limiter.limit("10/minute")
+async def callback(
+    request: Request,
+    code: str = Query(...),
+    state: str = Query(...),
+) -> RedirectResponse:
+    expected_state = request.cookies.get(STATE_COOKIE)
+    if not expected_state or not secrets.compare_digest(expected_state, state):
+        raise HTTPException(status_code=400, detail="OAuth state validation failed")
+
     try:
         async with httpx.AsyncClient() as client:
             response = await client.post(
@@ -47,7 +81,34 @@ async def callback(code: str = Query(...)) -> RedirectResponse:
     if not access_token:
         raise HTTPException(status_code=400, detail="Failed to get access token")
 
-    return RedirectResponse(
-        f"{settings.frontend_url.rstrip('/')}/dashboard?"
-        f"{urlencode({'token': access_token})}"
+    user = get_user(access_token)
+    session_cookie, _ = create_session(access_token, user.id)
+    redirect = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/dashboard")
+    redirect.set_cookie(
+        SESSION_COOKIE,
+        session_cookie,
+        max_age=settings.jwt_expiry_hours * 3600,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="lax",
+        path="/",
     )
+    redirect.delete_cookie(STATE_COOKIE, path="/")
+    return redirect
+
+
+@router.get("/me", response_model=UserResponse)
+@limiter.limit("60/minute")
+def read_current_user(request: Request) -> UserResponse:
+    access_token, _ = get_session(request)
+    return get_user(access_token)
+
+
+@router.post("/logout", status_code=204)
+@limiter.limit("20/minute")
+def logout(request: Request) -> Response:
+    revoke_session(request)
+    response = Response(status_code=204)
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(STATE_COOKIE, path="/")
+    return response

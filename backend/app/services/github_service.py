@@ -26,6 +26,7 @@ def get_user(token: str) -> UserResponse:
     try:
         user = Github(token).get_user()
         return UserResponse(
+            id=user.id,
             login=user.login,
             name=user.name,
             avatar_url=user.avatar_url,

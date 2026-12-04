@@ -1,26 +1,23 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
 
-export default function useDashboardData(token, selectedRepo, setSelectedRepo) {
+export default function useDashboardData(selectedRepo, setSelectedRepo) {
   const [accountResult, setAccountResult] = useState(null)
   const [statsResult, setStatsResult] = useState(null)
-  const account = accountResult?.token === token ? accountResult : null
-  const statsKey = token && selectedRepo ? `${token}:${selectedRepo.full_name}` : null
+  const account = accountResult
+  const statsKey = selectedRepo ? selectedRepo.full_name : null
   const repositoryStats = statsResult?.key === statsKey ? statsResult : null
 
   useEffect(() => {
-    if (!token) return undefined
-
     let active = true
 
     Promise.all([
-      apiGet('/user', { token }),
-      apiGet('/repos', { token }),
+      apiGet('/auth/me'),
+      apiGet('/repos'),
     ])
       .then(([account, repositories]) => {
         if (!active) return
         setAccountResult({
-          token,
           user: account,
           repos: repositories,
           error: '',
@@ -31,7 +28,6 @@ export default function useDashboardData(token, selectedRepo, setSelectedRepo) {
       .catch(error => {
         if (active) {
           setAccountResult({
-            token,
             user: null,
             repos: [],
             error: error.message,
@@ -43,16 +39,16 @@ export default function useDashboardData(token, selectedRepo, setSelectedRepo) {
     return () => {
       active = false
     }
-  }, [token, setSelectedRepo])
+  }, [setSelectedRepo])
 
   useEffect(() => {
-    if (!token || !selectedRepo) return undefined
+    if (!selectedRepo) return undefined
 
     let active = true
     const [owner, repository] = selectedRepo.full_name.split('/')
-    const key = `${token}:${selectedRepo.full_name}`
+    const key = selectedRepo.full_name
 
-    apiGet(`/repo/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/stats`, { token })
+    apiGet(`/repo/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/stats`)
       .then(data => {
         if (active) setStatsResult({ key, stats: data, error: '', loading: false })
       })
@@ -65,12 +61,12 @@ export default function useDashboardData(token, selectedRepo, setSelectedRepo) {
     return () => {
       active = false
     }
-  }, [selectedRepo, token])
+  }, [selectedRepo])
 
   return {
     user: account?.user || null,
     repos: account?.repos || [],
-    loadingAccount: Boolean(token) && (!account || account.loading),
+    loadingAccount: !account,
     accountError: account?.error || '',
     stats: repositoryStats?.stats || null,
     loadingStats: Boolean(statsKey) && (!repositoryStats || repositoryStats.loading),

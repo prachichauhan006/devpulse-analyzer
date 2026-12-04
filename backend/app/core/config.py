@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     jwt_expiry_hours: int = 168
     app_environment: str = "development"
     database_url: str = "sqlite:///./devpulse.db"
+    redis_url: str | None = None
+    cache_ttl_seconds: int = 300
 
     model_config = SettingsConfigDict(
         env_file=".env",

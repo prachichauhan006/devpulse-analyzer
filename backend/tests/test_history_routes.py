@@ -46,11 +46,10 @@ def test_stats_analysis_is_saved_and_returned_as_history(monkeypatch) -> None:
         stars=3,
         forks=0,
     )
-    monkeypatch.setattr(
-        repositories,
-        "get_repository_stats",
-        lambda token, owner, repo: expected_stats,
-    )
+    async def get_stats(token, owner, repo):
+        return expected_stats
+
+    monkeypatch.setattr(repositories, "get_repository_stats", get_stats)
 
     cookie, _ = create_session("test-access-token", 88)
     try:

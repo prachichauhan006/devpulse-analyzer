@@ -23,12 +23,12 @@ router = APIRouter(tags=["repositories"])
 
 @router.get("/repos", response_model=list[RepositoryResponse])
 @limiter.limit("30/minute")
-def read_repositories(
+async def read_repositories(
     request: Request,
     db: Session = Depends(get_db),
 ) -> list[RepositoryResponse]:
     token, user_id = get_session(request)
-    repositories = get_repositories(token)
+    repositories = await get_repositories(token)
     upsert_repositories(db, int(user_id), repositories)
     return repositories
 
@@ -38,14 +38,14 @@ def read_repositories(
     response_model=RepositoryStatsResponse,
 )
 @limiter.limit("30/minute")
-def read_repository_stats(
+async def read_repository_stats(
     request: Request,
     owner: str,
     repo: str,
     db: Session = Depends(get_db),
 ) -> RepositoryStatsResponse:
     token, user_id = get_session(request)
-    stats = get_repository_stats(token, owner, repo)
+    stats = await get_repository_stats(token, owner, repo)
     repository = get_repository(db, int(user_id), stats.full_name)
     if repository is None:
         repository = Repository(

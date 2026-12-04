@@ -13,7 +13,8 @@ A full-stack web app that analyzes your GitHub repositories and shows commit act
 | Backend | Python + FastAPI |
 | Authentication | GitHub OAuth, signed httpOnly cookie |
 | Database | SQLAlchemy 2, Alembic, SQLite locally / PostgreSQL in production |
-| GitHub Data | PyGithub |
+| GitHub API | Async HTTPX with pagination, ETags, and rate-limit handling |
+| Cache | Redis when configured; in-memory TTL fallback |
 | Charts | Recharts |
 
 ##  Features
@@ -26,6 +27,7 @@ A full-stack web app that analyzes your GitHub repositories and shows commit act
 - **Pull Request Analysis** — see open, closed, and merged PRs
 - **Smart Insights** — automatic suggestions based on your repo data
 - **Health history** — persist each analysis and view repository score trends
+- **Efficient GitHub requests** — async parallel requests, bounded pagination, ETag validation, rate-limit responses, and optional Redis caching
 
 ##  Project Structure
 ``` 
@@ -91,6 +93,13 @@ Set `VITE_API_URL` in `frontend/.env` to the backend base URL (local default:
 ```
 http://localhost:5173
 ```
+
+### Production configuration
+
+- **Render:** set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_REDIRECT_URI` to `https://YOUR-VERCEL-DOMAIN/api/auth/callback`, `FRONTEND_URL` to `https://YOUR-VERCEL-DOMAIN`, `CORS_ORIGINS` to `["https://YOUR-VERCEL-DOMAIN"]`, `APP_ENVIRONMENT=production`, `JWT_SECRET` to a unique random value of at least 32 characters, and `DATABASE_URL` to your PostgreSQL connection string. `REDIS_URL` is optional.
+- **Vercel:** set `VITE_API_URL=/api`; `frontend/vercel.json` proxies `/api/*` to Render so the session cookie is same-origin.
+- **GitHub OAuth App:** set its callback URL to the same Vercel `/api/auth/callback` URL.
+- API startup applies Alembic migrations automatically. SQLite remains the zero-setup local default.
 
 ##  How Health Score Works
 ```

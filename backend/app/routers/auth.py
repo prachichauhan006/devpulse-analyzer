@@ -85,7 +85,7 @@ async def callback(
     if not access_token:
         raise HTTPException(status_code=400, detail="Failed to get access token")
 
-    user = get_user(access_token)
+    user = await get_user(access_token)
     upsert_user(db, user)
     session_cookie, _ = create_session(access_token, user.id)
     redirect = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/dashboard")
@@ -104,9 +104,9 @@ async def callback(
 
 @router.get("/me", response_model=UserResponse)
 @limiter.limit("60/minute")
-def read_current_user(request: Request) -> UserResponse:
+async def read_current_user(request: Request) -> UserResponse:
     access_token, _ = get_session(request)
-    return get_user(access_token)
+    return await get_user(access_token)
 
 
 @router.post("/logout", status_code=204)

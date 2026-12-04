@@ -10,6 +10,6 @@ router = APIRouter(tags=["users"])
 
 @router.get("/user", response_model=UserResponse)
 @limiter.limit("60/minute")
-def read_user(request: Request) -> UserResponse:
+async def read_user(request: Request) -> UserResponse:
     token, _ = get_session(request)
-    return get_user(token)
+    return await get_user(token)

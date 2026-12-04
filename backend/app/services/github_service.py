@@ -46,6 +46,7 @@ def get_repositories(token: str) -> list[RepositoryResponse]:
                 description=repo.description,
                 language=repo.language,
                 stargazers_count=repo.stargazers_count,
+                forks_count=repo.forks_count,
                 private=repo.private,
             )
             for repo in user.get_repos(sort="updated", type="owner")[:20]
@@ -119,6 +120,10 @@ def get_repository_stats(
         )
 
         return RepositoryStatsResponse(
+            repository_id=repo.id,
+            full_name=repo.full_name,
+            description=repo.description,
+            private=repo.private,
             commits_30d=commit_count,
             open_prs=open_prs,
             closed_prs=closed_prs,

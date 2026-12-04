@@ -2,10 +2,12 @@ import secrets
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.session import get_db
 from app.core.rate_limit import limiter
 from app.core.session import (
     SESSION_COOKIE,
@@ -16,6 +18,7 @@ from app.core.session import (
 )
 from app.schemas.github import UserResponse
 from app.services.github_service import get_user
+from app.services.history_service import upsert_user
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -52,6 +55,7 @@ async def callback(
     request: Request,
     code: str = Query(...),
     state: str = Query(...),
+    db: Session = Depends(get_db),
 ) -> RedirectResponse:
     expected_state = request.cookies.get(STATE_COOKIE)
     if not expected_state or not secrets.compare_digest(expected_state, state):
@@ -82,6 +86,7 @@ async def callback(
         raise HTTPException(status_code=400, detail="Failed to get access token")
 
     user = get_user(access_token)
+    upsert_user(db, user)
     session_cookie, _ = create_session(access_token, user.id)
     redirect = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/dashboard")
     redirect.set_cookie(

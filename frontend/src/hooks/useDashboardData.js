@@ -4,9 +4,11 @@ import { apiGet } from '../api/client'
 export default function useDashboardData(selectedRepo, setSelectedRepo) {
   const [accountResult, setAccountResult] = useState(null)
   const [statsResult, setStatsResult] = useState(null)
+  const [historyResult, setHistoryResult] = useState(null)
   const account = accountResult
   const statsKey = selectedRepo ? selectedRepo.full_name : null
   const repositoryStats = statsResult?.key === statsKey ? statsResult : null
+  const repositoryHistory = historyResult?.key === statsKey ? historyResult : null
 
   useEffect(() => {
     let active = true
@@ -50,11 +52,20 @@ export default function useDashboardData(selectedRepo, setSelectedRepo) {
 
     apiGet(`/repo/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/stats`)
       .then(data => {
-        if (active) setStatsResult({ key, stats: data, error: '', loading: false })
+        if (!active) return
+        setStatsResult({ key, stats: data, error: '', loading: false })
+        apiGet(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/history`)
+          .then(history => {
+            if (active) setHistoryResult({ key, snapshots: history.snapshots, error: '' })
+          })
+          .catch(error => {
+            if (active) setHistoryResult({ key, snapshots: [], error: error.message })
+          })
       })
       .catch(error => {
         if (active) {
           setStatsResult({ key, stats: null, error: error.message, loading: false })
+          setHistoryResult({ key, snapshots: [], error: '' })
         }
       })
 
@@ -71,5 +82,7 @@ export default function useDashboardData(selectedRepo, setSelectedRepo) {
     stats: repositoryStats?.stats || null,
     loadingStats: Boolean(statsKey) && (!repositoryStats || repositoryStats.loading),
     statsError: repositoryStats?.error || '',
+    history: repositoryHistory?.snapshots || [],
+    historyError: repositoryHistory?.error || '',
   }
 }

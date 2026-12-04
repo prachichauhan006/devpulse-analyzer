@@ -42,6 +42,8 @@ export default function DashboardPage() {
     stats,
     loadingStats,
     statsError,
+    history,
+    historyError,
   } = useDashboardData(selectedRepo, setSelectedRepo)
 
   const handleLogout = async () => {
@@ -91,11 +93,12 @@ export default function DashboardPage() {
         )}
 
         {statsError && <StatusMessage error>{statsError}</StatusMessage>}
+        {historyError && <StatusMessage error>{historyError}</StatusMessage>}
         {loadingStats && !stats && <StatusMessage>Loading repository analysis...</StatusMessage>}
 
         {stats && !loadingStats && !statsError && (
           <>
-            {activePage === 'dashboard' && <DashboardOverview stats={stats} />}
+            {activePage === 'dashboard' && <DashboardOverview stats={stats} history={history} />}
             {activePage === 'health' && <CodeHealthView stats={stats} />}
             {activePage === 'prs' && <PullRequestsView stats={stats} />}
           </>

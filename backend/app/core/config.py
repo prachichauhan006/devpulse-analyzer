@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "devpulse-local-development-secret-change-in-production"
     jwt_expiry_hours: int = 168
     app_environment: str = "development"
+    database_url: str = "sqlite:///./devpulse.db"
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -17,6 +18,7 @@ class RepositoryResponse(BaseModel):
     description: str | None
     language: str | None
     stargazers_count: int
+    forks_count: int
     private: bool
 
 
@@ -42,6 +44,10 @@ class PullRequestSummary(BaseModel):
 
 
 class RepositoryStatsResponse(BaseModel):
+    repository_id: int
+    full_name: str
+    description: str | None
+    private: bool
     commits_30d: int
     open_prs: int
     closed_prs: int
@@ -53,3 +59,15 @@ class RepositoryStatsResponse(BaseModel):
     language: str | None
     stars: int
     forks: int
+
+
+class AnalysisSnapshotResponse(BaseModel):
+    id: int
+    analyzed_at: datetime
+    health_score: int
+    metrics: dict[str, Any]
+
+
+class AnalysisHistoryResponse(BaseModel):
+    full_name: str
+    snapshots: list[AnalysisSnapshotResponse]

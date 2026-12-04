@@ -1,6 +1,7 @@
 import React from 'react'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import ChartTooltip from './ChartTooltip'
+import HealthTrendChart from './HealthTrendChart'
 import HealthRing from './HealthRing'
 import StatCard from './StatCard'
 
@@ -18,7 +19,7 @@ const monoHeadingStyle = {
   fontFamily: 'Space Mono, monospace',
 }
 
-export function DashboardOverview({ stats }) {
+export function DashboardOverview({ stats, history }) {
   const insights = [
     { title: stats.commits_30d > 20 ? '🔥 Highly active repo' : '📦 Low activity', detail: `${stats.commits_30d} commits in 30 days` },
     { title: stats.open_prs > 5 ? '⚠️ PR backlog detected' : '✅ PR flow healthy', detail: `${stats.open_prs} open, ${stats.closed_prs} closed` },
@@ -54,6 +55,8 @@ export function DashboardOverview({ stats }) {
           </AreaChart>
         </ResponsiveContainer>
       </div>
+
+      <HealthTrendChart snapshots={history} />
 
       <div style={{ ...panelStyle, padding: 24 }}>
         <div style={{ ...monoHeadingStyle, fontSize: 13, marginBottom: 20 }}>Insights</div>

@@ -1,0 +1,111 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from fastapi import HTTPException
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from app.core.config import settings
+from app.services import github_service
+from app.services.cache import FallbackCache, InMemoryCache
+
+
+def test_conditional_request_uses_etag_and_cached_body(monkeypatch) -> None:
+    calls = []
+    cache = InMemoryCache()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.headers.get("If-None-Match") == '"v1"':
+            return httpx.Response(304, headers={"ETag": '"v1"'})
+        return httpx.Response(200, json={"login": "dev"}, headers={"ETag": '"v1"'})
+
+    async def run() -> None:
+        monkeypatch.setattr(github_service, "get_cache", lambda: cache)
+        monkeypatch.setattr(settings, "cache_ttl_seconds", 0)
+        async with httpx.AsyncClient(
+            base_url="https://api.github.com",
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            first, _ = await github_service._github_get(client, "secret-test-token", "/user")
+            second, _ = await github_service._github_get(client, "secret-test-token", "/user")
+        assert first == second == {"login": "dev"}
+
+    asyncio.run(run())
+    assert len(calls) == 2
+    assert calls[1].headers["If-None-Match"] == '"v1"'
+
+
+def test_commit_pagination_stops_after_window_boundary(monkeypatch) -> None:
+    now = datetime.now(timezone.utc)
+    newer = (now - timedelta(days=1)).isoformat()
+    older = (now - timedelta(days=40)).isoformat()
+    calls = []
+
+    def commit(date: str, sha: str) -> dict:
+        return {
+            "sha": sha,
+            "commit": {
+                "message": "message",
+                "author": {"name": "Dev", "date": date},
+            },
+        }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.url.params.get("page") == "2":
+            return httpx.Response(200, json=[commit(older, "old")])
+        next_page = "https://api.github.com/commits?per_page=100&page=2"
+        return httpx.Response(
+            200,
+            json=[commit(newer, "new")],
+            headers={"Link": f'<{next_page}>; rel="next"'},
+        )
+
+    async def run() -> tuple[int, list]:
+        monkeypatch.setattr(github_service, "get_cache", lambda: InMemoryCache())
+        async with httpx.AsyncClient(
+            base_url="https://api.github.com",
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            return await github_service._count_recent_commits(
+                client,
+                "secret-test-token",
+                now - timedelta(days=30),
+            )
+
+    count, daily, recent = asyncio.run(run())
+    assert count == 1
+    assert sum(daily.values()) == 1
+    assert len(recent) == 1
+    assert len(calls) == 2
+
+
+def test_github_rate_limit_is_reported_with_retry_delay() -> None:
+    response = httpx.Response(
+        403,
+        headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1796390000"},
+    )
+    with pytest.raises(HTTPException) as error:
+        github_service._raise_github_error(response)
+
+    assert error.value.status_code == 429
+    assert error.value.headers["Retry-After"].isdigit()
+
+
+def test_unavailable_redis_uses_memory_fallback() -> None:
+    class UnavailableRedis:
+        async def get(self, key: str) -> dict | None:
+            raise RedisConnectionError()
+
+        async def set(self, key: str, value: dict, ttl: int) -> None:
+            raise RedisConnectionError()
+
+    cache = FallbackCache(UnavailableRedis(), InMemoryCache())
+
+    async def run() -> dict[str, str] | None:
+        await cache.set("key", {"value": "cached"}, 60)
+        return await cache.get("key")
+
+    assert asyncio.run(run()) == {"value": "cached"}

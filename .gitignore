@@ -1,5 +1,8 @@
 # Secret keys - kabhi GitHub pe upload mat karna
 backend/.env
+backend/devpulse.db
+backend/devpulse.db-shm
+backend/devpulse.db-wal
 
 # Python cache files
 __pycache__/
@@ -18,3 +21,5 @@ Thumbs.dbfrontend/.env
 .env
 frontend/.env
 backend/.env
+
+*.db

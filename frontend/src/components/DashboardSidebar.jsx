@@ -6,7 +6,7 @@ const navItems = [
   { id: 'prs', label: 'Pull Requests', icon: '⊞' },
 ]
 
-export default function DashboardSidebar({ activePage, onNavigate, user }) {
+export default function DashboardSidebar({ activePage, onNavigate, user, onLogout }) {
   return (
     <aside style={{
       width: 220, minHeight: '100vh', background: '#0d0d14',
@@ -40,12 +40,15 @@ export default function DashboardSidebar({ activePage, onNavigate, user }) {
       </nav>
 
       {user && (
-        <div style={{ padding: '16px 20px', borderTop: '1px solid #1e1e2e', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <img src={user.avatar_url} alt="" style={{ width: 32, height: 32, borderRadius: '50%', border: '2px solid #2a2a3a' }} />
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>{user.name || user.login}</div>
-            <div style={{ fontSize: 11, color: '#6b6b80', fontFamily: 'Space Mono, monospace' }}>@{user.login}</div>
+        <div style={{ padding: '16px 20px', borderTop: '1px solid #1e1e2e' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            <img src={user.avatar_url} alt="" style={{ width: 32, height: 32, borderRadius: '50%', border: '2px solid #2a2a3a' }} />
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{user.name || user.login}</div>
+              <div style={{ fontSize: 11, color: '#6b6b80', fontFamily: 'Space Mono, monospace' }}>@{user.login}</div>
+            </div>
           </div>
+          <button onClick={onLogout} style={{ color: '#6b6b80', fontSize: 12, padding: 0 }}>Log out</button>
         </div>
       )}
     </aside>

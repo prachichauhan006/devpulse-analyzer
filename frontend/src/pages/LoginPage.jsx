@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { getLoginUrl, isApiConfigured } from '../api/client'
 
 export default function LoginPage() {
   const canvasRef = useRef(null)
+  const [includePrivate, setIncludePrivate] = useState(false)
 
   // Animated background particles
   useEffect(() => {
@@ -121,7 +122,7 @@ export default function LoginPage() {
 
           {/* GitHub Login Button */}
           {isApiConfigured ? (
-            <a href={getLoginUrl()}>
+            <a href={getLoginUrl(includePrivate)}>
               <button style={{
               width: '100%', padding: '16px 32px',
               background: 'linear-gradient(135deg, #7c6dfa, #6055e0)',
@@ -158,8 +159,28 @@ export default function LoginPage() {
             </>
           )}
 
+          {isApiConfigured && (
+            <label style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              marginTop: 16,
+              color: '#6b6b80',
+              fontSize: 12,
+              fontFamily: 'Space Mono, monospace',
+            }}>
+              <input
+                type="checkbox"
+                checked={includePrivate}
+                onChange={event => setIncludePrivate(event.target.checked)}
+              />
+              Include private repositories (broader GitHub access)
+            </label>
+          )}
+
           <p style={{ marginTop: 24, color: '#3a3a4a', fontSize: 12, fontFamily: 'Space Mono, monospace' }}>
-            We only request read access to your repositories
+            Public repository access by default; private access requests broader permissions.
           </p>
         </div>
       </div>

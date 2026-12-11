@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
+import { apiPost } from '../api/client'
 import DashboardSidebar from '../components/DashboardSidebar'
 import RepositorySelector from '../components/RepositorySelector'
 import {
@@ -29,10 +30,10 @@ function StatusMessage({ children, error = false }) {
 }
 
 export default function DashboardPage() {
-  const [params] = useSearchParams()
-  const token = params.get('token')
+  const navigate = useNavigate()
   const [selectedRepo, setSelectedRepo] = useState(null)
   const [activePage, setActivePage] = useState('dashboard')
+  const [logoutError, setLogoutError] = useState('')
   const {
     user,
     repos,
@@ -41,14 +42,17 @@ export default function DashboardPage() {
     stats,
     loadingStats,
     statsError,
-  } = useDashboardData(token, selectedRepo, setSelectedRepo)
+    history,
+    historyError,
+  } = useDashboardData(selectedRepo, setSelectedRepo)
 
-  if (!token) {
-    return (
-      <StatusMessage error>
-        No token found. Please login again.
-      </StatusMessage>
-    )
+  const handleLogout = async () => {
+    try {
+      await apiPost('/auth/logout')
+      navigate('/')
+    } catch (error) {
+      setLogoutError(error.message)
+    }
   }
 
   const page = pageDetails[activePage]
@@ -59,6 +63,7 @@ export default function DashboardPage() {
         activePage={activePage}
         onNavigate={setActivePage}
         user={user}
+        onLogout={handleLogout}
       />
 
       <main style={{ marginLeft: 220, flex: 1, padding: '32px 36px', background: '#0a0a0f' }}>
@@ -73,6 +78,7 @@ export default function DashboardPage() {
 
         {loadingAccount && <StatusMessage>Loading your GitHub account and repositories...</StatusMessage>}
         {accountError && <StatusMessage error>{accountError}</StatusMessage>}
+        {logoutError && <StatusMessage error>{logoutError}</StatusMessage>}
         {!loadingAccount && !accountError && repos.length === 0 && (
           <StatusMessage>No repositories were found for this GitHub account.</StatusMessage>
         )}
@@ -87,11 +93,12 @@ export default function DashboardPage() {
         )}
 
         {statsError && <StatusMessage error>{statsError}</StatusMessage>}
+        {historyError && <StatusMessage error>{historyError}</StatusMessage>}
         {loadingStats && !stats && <StatusMessage>Loading repository analysis...</StatusMessage>}
 
         {stats && !loadingStats && !statsError && (
           <>
-            {activePage === 'dashboard' && <DashboardOverview stats={stats} />}
+            {activePage === 'dashboard' && <DashboardOverview stats={stats} history={history} />}
             {activePage === 'health' && <CodeHealthView stats={stats} />}
             {activePage === 'prs' && <PullRequestsView stats={stats} />}
           </>

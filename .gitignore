@@ -21,3 +21,5 @@ Thumbs.dbfrontend/.env
 .env
 frontend/.env
 backend/.env
+
+*.db

@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,16 +15,35 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.routers import auth, repositories, users
 
+logger = logging.getLogger("uvicorn.error")
+_migration_lock = threading.Lock()
+_database_migrated = False
+
 
 def migrate_database() -> None:
-    backend_dir = Path(__file__).resolve().parents[1]
-    migration_config = Config(str(backend_dir / "alembic.ini"))
-    command.upgrade(migration_config, "head")
+    global _database_migrated
+    with _migration_lock:
+        if _database_migrated:
+            logger.info("Database migrations already completed for this process.")
+            return
+        logger.info("Starting database migrations.")
+        backend_dir = Path(__file__).resolve().parents[1]
+        migration_config = Config(str(backend_dir / "alembic.ini"))
+        command.upgrade(migration_config, "head")
+        _database_migrated = True
+        logger.info("Database migrations completed.")
+
+
+async def startup() -> None:
+    logger.info("DevPulse startup: preparing database.")
+    await asyncio.to_thread(migrate_database)
+    logger.info("DevPulse startup: database ready.")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    migrate_database()
+    await startup()
+    logger.info("DevPulse startup: application ready.")
     yield
 
 

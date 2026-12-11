@@ -71,6 +71,8 @@ def _raise_github_error(response: httpx.Response) -> None:
         )
     if response.status_code == 404:
         raise HTTPException(status_code=404, detail="GitHub repository or resource not found")
+    if response.status_code == 409:
+        raise HTTPException(status_code=409, detail="Repository is empty")
     raise HTTPException(status_code=502, detail="GitHub API request failed")
 
 
@@ -107,10 +109,13 @@ async def _github_get(
     if response.is_error:
         _raise_github_error(response)
 
-    try:
-        data = response.json()
-    except ValueError as exc:
-        raise HTTPException(status_code=502, detail="GitHub API returned invalid JSON") from exc
+    if response.status_code == 204:
+        data = []  # e.g. contributors of an empty repository
+    else:
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise HTTPException(status_code=502, detail="GitHub API returned invalid JSON") from exc
 
     envelope = {
         "data": data,
@@ -192,7 +197,12 @@ async def _count_recent_commits(
     }
 
     while path:
-        commits, link = await _github_get(client, token, path, params)
+        try:
+            commits, link = await _github_get(client, token, path, params)
+        except HTTPException as exc:
+            if exc.status_code == 409:  # empty repository
+                break
+            raise
         oldest_date: datetime | None = None
         for item in commits:
             commit = item.get("commit", {})

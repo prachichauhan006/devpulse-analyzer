@@ -8,42 +8,15 @@ export default class ErrorBoundary extends React.Component {
   }
 
   render() {
-    if (this.state.hasError) {
-      return (
-        <main style={{
-          minHeight: '100vh',
-          display: 'grid',
-          placeItems: 'center',
-          padding: 32,
-          background: '#0a0a0f',
-          color: '#e8e8f0',
-          textAlign: 'center',
-          fontFamily: 'Syne, sans-serif',
-        }}>
-          <div>
-            <h1 style={{ color: '#fa6d8f' }}>DevPulse ran into a problem</h1>
-            <p style={{ color: '#6b6b80', marginBottom: 24 }}>
-              The page could not be displayed. Reload to try again.
-            </p>
-            <button
-              onClick={() => window.location.reload()}
-              style={{
-                padding: '12px 20px',
-                border: 0,
-                borderRadius: 10,
-                background: '#7c6dfa',
-                color: '#fff',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Reload page
-            </button>
-          </div>
-        </main>
-      )
-    }
-
-    return this.props.children
+    if (!this.state.hasError) return this.props.children
+    return (
+      <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 32, textAlign: 'center' }}>
+        <div>
+          <h1 style={{ color: 'var(--bad)', marginBottom: 8 }}>DevPulse ran into a problem</h1>
+          <p className="muted" style={{ marginBottom: 20 }}>The page could not be displayed. Reload to try again.</p>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>Reload page</button>
+        </div>
+      </main>
+    )
   }
 }

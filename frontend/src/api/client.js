@@ -32,7 +32,15 @@ async function request(url, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(`DevPulse API request failed (${response.status}).`)
+    const error = new Error(
+      response.status === 401
+        ? 'Your session has expired. Please log in again.'
+        : response.status === 429
+          ? 'Too many requests. Please wait a moment and try again.'
+          : `DevPulse API request failed (${response.status}).`,
+    )
+    error.status = response.status
+    throw error
   }
 
   if (response.status === 204) return null

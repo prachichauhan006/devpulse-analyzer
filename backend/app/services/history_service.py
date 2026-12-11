@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AnalysisSnapshot, Repository, User
+from app.schemas.insights import InsightsResponse
 from app.schemas.github import (
     AnalysisSnapshotResponse,
     RepositoryResponse,
@@ -91,3 +92,39 @@ def get_history(
         )
         for snapshot in db.scalars(statement)
     ]
+
+
+def apply_insights_to_latest_snapshot(
+    db: Session,
+    user_id: int,
+    repository: Repository,
+    insights: InsightsResponse,
+) -> None:
+    """Keeps history consistent: the newest snapshot gets the full weighted health score."""
+    statement = (
+        select(AnalysisSnapshot)
+        .where(
+            AnalysisSnapshot.user_id == user_id,
+            AnalysisSnapshot.repository_id == repository.id,
+        )
+        .order_by(AnalysisSnapshot.analyzed_at.desc(), AnalysisSnapshot.id.desc())
+        .limit(1)
+    )
+    snapshot = db.scalar(statement)
+    if snapshot is None:
+        return
+    metrics = dict(snapshot.metrics)
+    metrics["health_score"] = insights.health.score
+    metrics["insights"] = {
+        "bus_factor": insights.bus_factor,
+        "median_pr_cycle_hours": insights.median_pr_cycle_hours,
+        "pr_merge_rate": insights.pr_merge_rate,
+        "current_streak": insights.current_streak,
+        "components": [
+            {"key": item.key, "score": item.score, "weight": item.weight}
+            for item in insights.health.components
+        ],
+    }
+    snapshot.health_score = insights.health.score
+    snapshot.metrics = metrics
+    db.commit()

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import hashlib
 import json
 import re
@@ -45,7 +46,8 @@ def _cache_key(token: str, url: str, params: dict[str, Any] | None) -> str:
     return f"github:{token_fingerprint}:{request_fingerprint}"
 
 
-_OPTIONAL_STATUSES = (403, 404, 409, 410, 422)
+logger = logging.getLogger(__name__)
+_OPTIONAL_STATUSES = (403, 409, 410, 422)  # not 404: that would hide real bugs
 
 
 async def _optional(awaitable, default):
@@ -54,6 +56,7 @@ async def _optional(awaitable, default):
         return await awaitable
     except HTTPException as exc:
         if exc.status_code in _OPTIONAL_STATUSES:
+            logger.warning("Optional GitHub data skipped: %s", exc.detail)
             return default
         raise
 
@@ -202,12 +205,14 @@ async def get_repositories(token: str) -> list[RepositoryResponse]:
 async def _count_recent_commits(
     client: httpx.AsyncClient,
     token: str,
+    owner: str,
+    repository: str,
     since: datetime,
 ) -> tuple[int, defaultdict[str, int], list[RecentCommit]]:
     count = 0
     daily: defaultdict[str, int] = defaultdict(int)
     recent: list[RecentCommit] = []
-    path: str | None = "/commits"
+    path: str | None = f"/repos/{owner}/{repository}/commits"
     params: dict[str, Any] | None = {
         "since": since.isoformat().replace("+00:00", "Z"),
         "per_page": 100,
@@ -324,7 +329,7 @@ async def get_repository_stats(
             pull_requests,
         ) = await asyncio.gather(
             _github_get(client, token, f"/repos/{owner}/{repository}"),
-            _optional(_count_recent_commits(client, token, since), (0, {}, [])),
+            _count_recent_commits(client, token, owner, repository, since),
             _optional(_search_count(client, token, owner, repository, "open"), 0),
             _optional(_search_count(client, token, owner, repository, "closed"), 0),
             _optional(_count_contributors(client, token, owner, repository), 0),

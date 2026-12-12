@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Activity, GitPullRequest, ShieldCheck, Sparkles, Zap } from 'lucide-react'
+import { Banner } from '../components/ui'
 import { getLoginUrl, isApiConfigured } from '../api/client'
 
 const GITHUB_PATH =
@@ -36,8 +38,17 @@ function ProductPreview() {
   )
 }
 
+const LOGIN_ERRORS = {
+  state_missing:
+    'Login could not be verified: the security cookie from the start of the login was not found. This happens if the login took too long, cookies are blocked, or the login was started on a different address (for example 127.0.0.1 instead of localhost). Please try again from this page.',
+  state_mismatch:
+    'Login could not be verified: this attempt was replaced by a newer one. Close other GitHub tabs and try once more.',
+}
+
 export default function LoginPage() {
   const [includePrivate, setIncludePrivate] = useState(false)
+  const [params] = useSearchParams()
+  const loginError = LOGIN_ERRORS[params.get('login_error')]
 
   return (
     <main className="login">
@@ -59,6 +70,8 @@ export default function LoginPage() {
             </div>
           )
         })}
+
+        {loginError && <div style={{ marginTop: 20, maxWidth: 480 }}><Banner kind="error">{loginError}</Banner></div>}
 
         <div style={{ marginTop: 28, maxWidth: 380 }}>
           {isApiConfigured ? (

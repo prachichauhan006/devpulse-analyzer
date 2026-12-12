@@ -36,16 +36,19 @@ def test_oauth_callback_rejects_missing_or_mismatched_state() -> None:
     missing_state = client.get(
         "/auth/callback",
         params={"code": "test-code", "state": "not-the-cookie"},
+        follow_redirects=False,
     )
-    assert missing_state.status_code == 400
-    assert missing_state.json()["detail"] == "OAuth state validation failed"
+    assert missing_state.status_code == 303
+    assert missing_state.headers["location"].endswith("/?login_error=state_missing")
 
     client.get("/auth/login", follow_redirects=False)
     mismatched_state = client.get(
         "/auth/callback",
         params={"code": "test-code", "state": "incorrect"},
+        follow_redirects=False,
     )
-    assert mismatched_state.status_code == 400
+    assert mismatched_state.status_code == 303
+    assert mismatched_state.headers["location"].endswith("/?login_error=state_mismatch")
 
 
 def test_session_endpoints_require_authentication() -> None:

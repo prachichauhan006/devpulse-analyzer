@@ -109,3 +109,44 @@ def test_unavailable_redis_uses_memory_fallback() -> None:
         return await cache.get("key")
 
     assert asyncio.run(run()) == {"value": "cached"}
+
+
+def test_stats_survive_a_failing_secondary_call(monkeypatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/repos/o/r":
+            return httpx.Response(200, json={"id": 1, "full_name": "o/r", "description": None, "private": False,
+                                             "language": "Python", "stargazers_count": 2, "forks_count": 0})
+        if path.endswith("/contributors"):
+            return httpx.Response(404, json={"message": "Not Found"})
+        if path == "/search/issues":
+            return httpx.Response(200, json={"total_count": 3})
+        return httpx.Response(200, json=[])
+
+    async def run():
+        monkeypatch.setattr(github_service, "get_cache", lambda: InMemoryCache())
+        monkeypatch.setattr(
+            github_service, "_client",
+            lambda: httpx.AsyncClient(base_url="https://api.github.com", transport=httpx.MockTransport(handler)),
+        )
+        return await github_service.get_repository_stats("tok", "o", "r")
+
+    stats = asyncio.run(run())
+    assert stats.contributors == 0 and stats.open_prs == 3 and stats.full_name == "o/r"
+
+
+def test_missing_repository_reports_the_github_path(monkeypatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    async def run():
+        monkeypatch.setattr(github_service, "get_cache", lambda: InMemoryCache())
+        monkeypatch.setattr(
+            github_service, "_client",
+            lambda: httpx.AsyncClient(base_url="https://api.github.com", transport=httpx.MockTransport(handler)),
+        )
+        await github_service.get_repository_stats("tok", "o", "missing")
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(run())
+    assert error.value.status_code == 404 and "/repos/o/missing" in error.value.detail

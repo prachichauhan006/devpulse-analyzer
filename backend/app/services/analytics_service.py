@@ -19,7 +19,7 @@ from app.schemas.insights import (
     InsightsResponse,
     LanguageShare,
 )
-from app.services.github_service import _client, _github_get, _parse_datetime, _relation
+from app.services.github_service import _client, _github_get, _optional, _parse_datetime, _relation
 
 HEATMAP_DAYS = 84  # 12 weeks
 MAX_COMMIT_PAGES = 5  # caps GitHub calls: at most 500 commits are read
@@ -310,10 +310,10 @@ async def get_repository_insights(
     async with _client() as client:
         (daily, weekdays), contributors, pr_metrics, issue_hours, languages = await asyncio.gather(
             _fetch_commit_days(client, token, owner, repo, now),
-            _fetch_contributors(client, token, owner, repo),
-            _fetch_pr_metrics(client, token, owner, repo),
-            _fetch_issue_resolution(client, token, owner, repo),
-            _fetch_languages(client, token, owner, repo),
+            _optional(_fetch_contributors(client, token, owner, repo), []),
+            _optional(_fetch_pr_metrics(client, token, owner, repo), (None, None, None)),
+            _optional(_fetch_issue_resolution(client, token, owner, repo), None),
+            _optional(_fetch_languages(client, token, owner, repo), {}),
         )
 
     merge_rate, cycle_hours, review_hours = pr_metrics

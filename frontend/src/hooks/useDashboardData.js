@@ -1,88 +1,96 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../api/client'
 
-export default function useDashboardData(selectedRepo, setSelectedRepo) {
-  const [accountResult, setAccountResult] = useState(null)
-  const [statsResult, setStatsResult] = useState(null)
-  const [historyResult, setHistoryResult] = useState(null)
-  const account = accountResult
-  const statsKey = selectedRepo ? selectedRepo.full_name : null
-  const repositoryStats = statsResult?.key === statsKey ? statsResult : null
-  const repositoryHistory = historyResult?.key === statsKey ? historyResult : null
+const enc = encodeURIComponent
 
+export default function useDashboardData(selectedRepo, setSelectedRepo, reloadKey = 0, weights = null) {
+  const [account, setAccount] = useState(null)
+  const [repoState, setRepoState] = useState(null)
+  const [customState, setCustomState] = useState(null)
+  const key = selectedRepo ? selectedRepo.full_name : null
+
+  // 1) who is logged in + repository list
   useEffect(() => {
     let active = true
-
-    Promise.all([
-      apiGet('/auth/me'),
-      apiGet('/repos'),
-    ])
-      .then(([account, repositories]) => {
+    Promise.all([apiGet('/auth/me'), apiGet('/repos')])
+      .then(([user, repos]) => {
         if (!active) return
-        setAccountResult({
-          user: account,
-          repos: repositories,
-          error: '',
-          loading: false,
-        })
-        setSelectedRepo(repositories[0] || null)
+        setAccount({ user, repos, error: '', status: 200 })
+        setSelectedRepo(current => current || repos[0] || null)
       })
       .catch(error => {
-        if (active) {
-          setAccountResult({
-            user: null,
-            repos: [],
-            error: error.message,
-            loading: false,
-          })
-        }
+        if (active) setAccount({ user: null, repos: [], error: error.message, status: error.status || 0 })
       })
-
     return () => {
       active = false
     }
-  }, [setSelectedRepo])
+  }, [setSelectedRepo, reloadKey])
 
+  // 2) stats -> insights -> history, in that order (insights updates the newest history point)
   useEffect(() => {
-    if (!selectedRepo) return undefined
-
+    if (!key) return undefined
     let active = true
-    const [owner, repository] = selectedRepo.full_name.split('/')
-    const key = selectedRepo.full_name
+    const [owner, repo] = key.split('/')
+    const base = `/repo/${enc(owner)}/${enc(repo)}`
+    const merge = patch => active && setRepoState(prev => ({ ...(prev?.key === key ? prev : { key }), ...patch }))
 
-    apiGet(`/repo/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/stats`)
-      .then(data => {
-        if (!active) return
-        setStatsResult({ key, stats: data, error: '', loading: false })
-        apiGet(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/history`)
-          .then(history => {
-            if (active) setHistoryResult({ key, snapshots: history.snapshots, error: '' })
-          })
-          .catch(error => {
-            if (active) setHistoryResult({ key, snapshots: [], error: error.message })
-          })
-      })
-      .catch(error => {
-        if (active) {
-          setStatsResult({ key, stats: null, error: error.message, loading: false })
-          setHistoryResult({ key, snapshots: [], error: '' })
-        }
-      })
+    async function load() {
+      try {
+        const stats = await apiGet(`${base}/stats`)
+        merge({ stats, error: '' })
+      } catch (error) {
+        merge({ stats: null, error: error.message })
+        return
+      }
+      try {
+        const insights = await apiGet(`${base}/insights`)
+        merge({ insights, insightsError: '' })
+      } catch (error) {
+        merge({ insights: null, insightsError: error.message })
+      }
+      try {
+        const history = await apiGet(`/repos/${enc(owner)}/${enc(repo)}/history`)
+        merge({ history: history.snapshots })
+      } catch {
+        merge({ history: [] })
+      }
+    }
 
+    load()
     return () => {
       active = false
     }
-  }, [selectedRepo])
+  }, [key, reloadKey])
+
+  // 3) what-if health score with custom weights (never written to history)
+  useEffect(() => {
+    if (!key || !weights) return undefined
+    let active = true
+    const [owner, repo] = key.split('/')
+    apiGet(`/repo/${enc(owner)}/${enc(repo)}/insights`, { weights })
+      .then(insights => active && setCustomState({ key, weights, insights, error: '' }))
+      .catch(error => active && setCustomState({ key, weights, insights: null, error: error.message }))
+    return () => {
+      active = false
+    }
+  }, [key, weights])
+
+  const current = repoState?.key === key ? repoState : null
+  const custom = customState?.key === key && customState?.weights === weights ? customState : null
 
   return {
     user: account?.user || null,
     repos: account?.repos || [],
     loadingAccount: !account,
     accountError: account?.error || '',
-    stats: repositoryStats?.stats || null,
-    loadingStats: Boolean(statsKey) && (!repositoryStats || repositoryStats.loading),
-    statsError: repositoryStats?.error || '',
-    history: repositoryHistory?.snapshots || [],
-    historyError: repositoryHistory?.error || '',
+    accountStatus: account?.status || 0,
+    stats: current?.stats || null,
+    statsError: current?.error || '',
+    loadingStats: Boolean(key) && (!current || (!current.stats && !current.error)),
+    insights: (weights && custom?.insights) || current?.insights || null,
+    insightsError: current?.insightsError || custom?.error || '',
+    loadingInsights: Boolean(current?.stats) && current.insights === undefined && !current.insightsError,
+    loadingWeights: Boolean(weights) && !custom,
+    history: current?.history || [],
   }
 }

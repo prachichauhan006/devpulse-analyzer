@@ -56,7 +56,7 @@ def test_commit_pagination_stops_after_window_boundary(monkeypatch) -> None:
         calls.append(request)
         if request.url.params.get("page") == "2":
             return httpx.Response(200, json=[commit(older, "old")])
-        next_page = "https://api.github.com/commits?per_page=100&page=2"
+        next_page = "https://api.github.com/repos/o/r/commits?per_page=100&page=2"
         return httpx.Response(
             200,
             json=[commit(newer, "new")],
@@ -72,6 +72,8 @@ def test_commit_pagination_stops_after_window_boundary(monkeypatch) -> None:
             return await github_service._count_recent_commits(
                 client,
                 "secret-test-token",
+                "o",
+                "r",
                 now - timedelta(days=30),
             )
 
@@ -109,3 +111,47 @@ def test_unavailable_redis_uses_memory_fallback() -> None:
         return await cache.get("key")
 
     assert asyncio.run(run()) == {"value": "cached"}
+
+
+def test_stats_survive_a_failing_secondary_call(monkeypatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/repos/o/r":
+            return httpx.Response(200, json={"id": 1, "full_name": "o/r", "description": None, "private": False,
+                                             "language": "Python", "stargazers_count": 2, "forks_count": 0})
+        if path.endswith("/contributors"):
+            return httpx.Response(403, json={"message": "The history or contributor list is too large"})
+        if path == "/repos/o/r/commits":
+            return httpx.Response(200, json=[{"sha": "abcdef123", "commit": {"message": "hi", "author": {"name": "D", "date": datetime.now(timezone.utc).isoformat()}}}])
+        if path == "/search/issues":
+            return httpx.Response(200, json={"total_count": 3})
+        return httpx.Response(200, json=[])
+
+    async def run():
+        monkeypatch.setattr(github_service, "get_cache", lambda: InMemoryCache())
+        monkeypatch.setattr(
+            github_service, "_client",
+            lambda: httpx.AsyncClient(base_url="https://api.github.com", transport=httpx.MockTransport(handler)),
+        )
+        return await github_service.get_repository_stats("tok", "o", "r")
+
+    stats = asyncio.run(run())
+    assert stats.contributors == 0 and stats.open_prs == 3 and stats.full_name == "o/r"
+    assert stats.commits_30d == 1  # commits must come from /repos/{owner}/{repo}/commits
+
+
+def test_missing_repository_reports_the_github_path(monkeypatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    async def run():
+        monkeypatch.setattr(github_service, "get_cache", lambda: InMemoryCache())
+        monkeypatch.setattr(
+            github_service, "_client",
+            lambda: httpx.AsyncClient(base_url="https://api.github.com", transport=httpx.MockTransport(handler)),
+        )
+        await github_service.get_repository_stats("tok", "o", "missing")
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(run())
+    assert error.value.status_code == 404 and "/repos/o/missing" in error.value.detail

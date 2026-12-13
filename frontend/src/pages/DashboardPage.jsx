@@ -1,50 +1,51 @@
-import React, { useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiPost } from '../api/client'
-import DashboardSidebar from '../components/DashboardSidebar'
-import RepositorySelector from '../components/RepositorySelector'
-import {
-  CodeHealthView,
-  DashboardOverview,
-  PullRequestsView,
-} from '../components/DashboardViews'
+import CommandPalette from '../components/CommandPalette'
+import Sidebar from '../components/Sidebar'
+import Topbar from '../components/Topbar'
+import { Banner, EmptyState, Skeleton } from '../components/ui'
 import useDashboardData from '../hooks/useDashboardData'
+import useTheme from '../hooks/useTheme'
+import { PAGES } from '../lib/format'
+import HealthView from '../views/HealthView'
+import OverviewView from '../views/OverviewView'
+import PullRequestsView from '../views/PullRequestsView'
 
-const pageDetails = {
-  dashboard: { eyebrow: 'Overview', title: 'Dashboard' },
-  health: { eyebrow: 'Analysis', title: 'Code Health' },
-  prs: { eyebrow: 'Review', title: 'Pull Requests' },
-}
-
-function StatusMessage({ children, error = false }) {
+function LoadingGrid() {
   return (
-    <div role={error ? 'alert' : 'status'} style={{
-      color: error ? '#fa6d8f' : '#6b6b80',
-      padding: '24px 0',
-      fontFamily: 'Space Mono, monospace',
-      fontSize: 13,
-    }}>
-      {children}
-    </div>
+    <>
+      <div className="grid g4">{[0, 1, 2, 3].map(index => <Skeleton key={index} height={116} />)}</div>
+      <div className="grid g2"><Skeleton height={290} /><Skeleton height={290} /></div>
+    </>
   )
 }
 
 export default function DashboardPage() {
   const navigate = useNavigate()
+  const [theme, toggleTheme] = useTheme()
   const [selectedRepo, setSelectedRepo] = useState(null)
   const [activePage, setActivePage] = useState('dashboard')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [weights, setWeights] = useState(null)
   const [logoutError, setLogoutError] = useState('')
-  const {
-    user,
-    repos,
-    loadingAccount,
-    accountError,
-    stats,
-    loadingStats,
-    statsError,
-    history,
-    historyError,
-  } = useDashboardData(selectedRepo, setSelectedRepo)
+
+  const data = useDashboardData(selectedRepo, setSelectedRepo, reloadKey, weights)
+  const { user, repos, loadingAccount, accountError, accountStatus, stats, statsError, loadingStats } = data
+
+  // Ctrl/Cmd + K opens the command palette
+  useEffect(() => {
+    const onKey = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen(open => !open)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const handleLogout = async () => {
     try {
@@ -55,55 +56,81 @@ export default function DashboardPage() {
     }
   }
 
-  const page = pageDetails[activePage]
+  const selectRepo = useCallback(repo => {
+    setWeights(null)
+    setSelectedRepo(repo)
+  }, [])
+
+  const page = PAGES.find(item => item.id === activePage)
+  const sessionExpired = accountStatus === 401
+  const retry = <button className="btn" onClick={() => setReloadKey(value => value + 1)}>Retry</button>
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh' }}>
-      <DashboardSidebar
-        activePage={activePage}
-        onNavigate={setActivePage}
-        user={user}
-        onLogout={handleLogout}
-      />
-
-      <main style={{ marginLeft: 220, flex: 1, padding: '32px 36px', background: '#0a0a0f' }}>
-        <div style={{ marginBottom: 32 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '3px', textTransform: 'uppercase', color: '#7c6dfa', marginBottom: 8, fontFamily: 'Space Mono, monospace' }}>
-            {page.eyebrow}
+    <div className="app">
+      <Sidebar activePage={activePage} onNavigate={setActivePage} user={user} onLogout={handleLogout} open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <div className="main">
+        <Topbar
+          repos={repos}
+          selectedRepo={selectedRepo}
+          onSelectRepo={selectRepo}
+          busy={loadingStats}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onRefresh={() => setReloadKey(value => value + 1)}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenMenu={() => setMenuOpen(true)}
+        />
+        <main className="content">
+          <div className="page-head">
+            <div className="eyebrow">{page.eyebrow}</div>
+            <h1>{page.title ?? page.label}</h1>
           </div>
-          <h1 style={{ fontSize: 32, fontWeight: 800, letterSpacing: '-1px' }}>
-            {page.title}
-          </h1>
-        </div>
 
-        {loadingAccount && <StatusMessage>Loading your GitHub account and repositories...</StatusMessage>}
-        {accountError && <StatusMessage error>{accountError}</StatusMessage>}
-        {logoutError && <StatusMessage error>{logoutError}</StatusMessage>}
-        {!loadingAccount && !accountError && repos.length === 0 && (
-          <StatusMessage>No repositories were found for this GitHub account.</StatusMessage>
-        )}
+          {loadingAccount && <LoadingGrid />}
+          {sessionExpired && (
+            <Banner kind="error" action={<button className="btn btn-primary" onClick={() => navigate('/')}>Log in</button>}>
+              {accountError}
+            </Banner>
+          )}
+          {accountError && !sessionExpired && <Banner kind="error" action={retry}>{accountError}</Banner>}
+          {logoutError && <Banner kind="error">{logoutError}</Banner>}
+          {!loadingAccount && !accountError && repos.length === 0 && (
+            <EmptyState title="No repositories found">This GitHub account has no repositories DevPulse can read yet.</EmptyState>
+          )}
 
-        {repos.length > 0 && (
-          <RepositorySelector
-            repos={repos}
-            selectedRepo={selectedRepo}
-            onSelect={setSelectedRepo}
-            loading={loadingStats}
-          />
-        )}
+          {statsError && <Banner kind="error" action={retry}>{statsError}</Banner>}
+          {loadingStats && !stats && !statsError && repos.length > 0 && <LoadingGrid />}
 
-        {statsError && <StatusMessage error>{statsError}</StatusMessage>}
-        {historyError && <StatusMessage error>{historyError}</StatusMessage>}
-        {loadingStats && !stats && <StatusMessage>Loading repository analysis...</StatusMessage>}
-
-        {stats && !loadingStats && !statsError && (
-          <>
-            {activePage === 'dashboard' && <DashboardOverview stats={stats} history={history} />}
-            {activePage === 'health' && <CodeHealthView stats={stats} />}
-            {activePage === 'prs' && <PullRequestsView stats={stats} />}
-          </>
-        )}
-      </main>
+          {stats && !statsError && (
+            <>
+              {activePage === 'dashboard' && (
+                <OverviewView stats={stats} insights={data.insights} loadingInsights={data.loadingInsights} insightsError={data.insightsError} history={data.history} />
+              )}
+              {activePage === 'health' && (
+                <HealthView
+                  stats={stats}
+                  insights={data.insights}
+                  loadingInsights={data.loadingInsights}
+                  weightsApplied={Boolean(weights)}
+                  loadingWeights={data.loadingWeights}
+                  onApplyWeights={setWeights}
+                  onResetWeights={() => setWeights(null)}
+                />
+              )}
+              {activePage === 'prs' && <PullRequestsView stats={stats} insights={data.insights} />}
+            </>
+          )}
+        </main>
+      </div>
+      {paletteOpen && (
+        <CommandPalette
+          repos={repos}
+          onClose={() => setPaletteOpen(false)}
+          onNavigate={setActivePage}
+          onSelectRepo={selectRepo}
+          onToggleTheme={toggleTheme}
+        />
+      )}
     </div>
   )
 }

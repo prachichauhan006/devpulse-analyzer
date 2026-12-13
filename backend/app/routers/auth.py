@@ -40,12 +40,19 @@ def login(request: Request, include_private: bool = False) -> RedirectResponse:
     response.set_cookie(
         STATE_COOKIE,
         state,
-        max_age=600,
+        max_age=1800,  # GitHub sign-in with 2FA can take a while
         httponly=True,
         secure=settings.secure_cookies,
         samesite="lax",
         path="/",
     )
+    return response
+
+
+def _login_error(code: str) -> RedirectResponse:
+    """Sends the user back to the login page with a readable reason instead of raw JSON."""
+    response = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/?login_error={code}", status_code=303)
+    response.delete_cookie(STATE_COOKIE, path="/")
     return response
 
 
@@ -58,8 +65,10 @@ async def callback(
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     expected_state = request.cookies.get(STATE_COOKIE)
-    if not expected_state or not secrets.compare_digest(expected_state, state):
-        raise HTTPException(status_code=400, detail="OAuth state validation failed")
+    if not expected_state:
+        return _login_error("state_missing")
+    if not secrets.compare_digest(expected_state, state):
+        return _login_error("state_mismatch")
 
     try:
         async with httpx.AsyncClient() as client:

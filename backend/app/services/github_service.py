@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import hashlib
 import json
 import re
@@ -45,6 +46,21 @@ def _cache_key(token: str, url: str, params: dict[str, Any] | None) -> str:
     return f"github:{token_fingerprint}:{request_fingerprint}"
 
 
+logger = logging.getLogger(__name__)
+_OPTIONAL_STATUSES = (403, 409, 410, 422)  # not 404: that would hide real bugs
+
+
+async def _optional(awaitable, default):
+    """Secondary metrics (contributors, PR counts...) should not break the whole dashboard."""
+    try:
+        return await awaitable
+    except HTTPException as exc:
+        if exc.status_code in _OPTIONAL_STATUSES:
+            logger.warning("Optional GitHub data skipped: %s", exc.detail)
+            return default
+        raise
+
+
 def _raise_github_error(response: httpx.Response) -> None:
     if response.status_code == 429 or (
         response.status_code == 403
@@ -70,7 +86,14 @@ def _raise_github_error(response: httpx.Response) -> None:
             detail="GitHub denied access. Check repository permissions.",
         )
     if response.status_code == 404:
-        raise HTTPException(status_code=404, detail="GitHub repository or resource not found")
+        raise HTTPException(
+            status_code=404,
+            detail=f"GitHub repository or resource not found ({response.request.url.path})",
+        )
+    if response.status_code == 422:
+        raise HTTPException(status_code=422, detail="GitHub could not process this request")
+    if response.status_code == 409:
+        raise HTTPException(status_code=409, detail="Repository is empty")
     raise HTTPException(status_code=502, detail="GitHub API request failed")
 
 
@@ -107,10 +130,13 @@ async def _github_get(
     if response.is_error:
         _raise_github_error(response)
 
-    try:
-        data = response.json()
-    except ValueError as exc:
-        raise HTTPException(status_code=502, detail="GitHub API returned invalid JSON") from exc
+    if response.status_code == 204:
+        data = []  # e.g. contributors of an empty repository
+    else:
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise HTTPException(status_code=502, detail="GitHub API returned invalid JSON") from exc
 
     envelope = {
         "data": data,
@@ -179,12 +205,14 @@ async def get_repositories(token: str) -> list[RepositoryResponse]:
 async def _count_recent_commits(
     client: httpx.AsyncClient,
     token: str,
+    owner: str,
+    repository: str,
     since: datetime,
 ) -> tuple[int, defaultdict[str, int], list[RecentCommit]]:
     count = 0
     daily: defaultdict[str, int] = defaultdict(int)
     recent: list[RecentCommit] = []
-    path: str | None = "/commits"
+    path: str | None = f"/repos/{owner}/{repository}/commits"
     params: dict[str, Any] | None = {
         "since": since.isoformat().replace("+00:00", "Z"),
         "per_page": 100,
@@ -192,7 +220,12 @@ async def _count_recent_commits(
     }
 
     while path:
-        commits, link = await _github_get(client, token, path, params)
+        try:
+            commits, link = await _github_get(client, token, path, params)
+        except HTTPException as exc:
+            if exc.status_code == 409:  # empty repository
+                break
+            raise
         oldest_date: datetime | None = None
         for item in commits:
             commit = item.get("commit", {})
@@ -296,13 +329,14 @@ async def get_repository_stats(
             pull_requests,
         ) = await asyncio.gather(
             _github_get(client, token, f"/repos/{owner}/{repository}"),
-            _count_recent_commits(client, token, since),
-            _search_count(client, token, owner, repository, "open"),
-            _search_count(client, token, owner, repository, "closed"),
-            _count_contributors(client, token, owner, repository),
-            _recent_pull_requests(client, token, owner, repository),
+            _count_recent_commits(client, token, owner, repository, since),
+            _optional(_search_count(client, token, owner, repository, "open"), 0),
+            _optional(_search_count(client, token, owner, repository, "closed"), 0),
+            _optional(_count_contributors(client, token, owner, repository), 0),
+            _optional(_recent_pull_requests(client, token, owner, repository), []),
         )
 
+    repo_data, _ = repo_data  # _github_get returns (data, link_header)
     commit_count, daily, recent_commits = commit_result
     activity = [
         ActivityPoint(
